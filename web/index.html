@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f5f7">
+  <meta name="description" content="Интерактивные 3D-графики движения руки: координаты, ускорение и ориентация датчика.">
+  <title>testRaketka</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="importmap">
+    {"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}
+  </script>
+</head>
+<body>
+  <main aria-label="testRaketka">
+    <div id="status" class="status" role="status" aria-live="polite">Читаем измерения из базы…</div>
+    <section class="charts" aria-label="Интерактивные графики Three.js">
+      <article class="chart-card" data-chart="trajectory">
+        <div class="chart-heading"><h2>Траектория движения</h2></div>
+        <div class="plot" id="plot-trajectory" role="img" aria-label="3D-траектория датчика по координатам X, Y и Z в метрах"></div>
+        <div class="chart-footer"><div class="gradient-legend"><span class="start-label">Начало</span><i aria-hidden="true"></i><span class="end-label">Конец</span></div><span class="chart-readout" id="value-trajectory">—</span></div>
+      </article>
+      <article class="chart-card" data-chart="position">
+        <div class="chart-heading"><h2>Положение во времени</h2></div>
+        <div class="plot" id="plot-position" role="img" aria-label="3D-график координат от времени. Третья ось разделяет каналы X, Y и Z"></div>
+        <div class="chart-footer"><div class="legend"><span><i class="dot-x"></i>X</span><span><i class="dot-y"></i>Y</span><span><i class="dot-z"></i>Z</span></div><span class="chart-readout" id="value-position">—</span></div>
+      </article>
+      <article class="chart-card" data-chart="acceleration">
+        <div class="chart-heading"><h2>Ускорение во времени</h2></div>
+        <div class="plot" id="plot-acceleration" role="img" aria-label="3D-график ускорения в мировой системе координат без гравитации. Третья ось разделяет каналы X, Y и Z"></div>
+        <div class="chart-footer"><div class="legend"><span><i class="dot-x"></i>aₓ</span><span><i class="dot-y"></i>aᵧ</span><span><i class="dot-z"></i>a𝓏</span></div><span class="chart-readout" id="value-acceleration">—</span></div>
+      </article>
+      <article class="chart-card" data-chart="orientation">
+        <div class="chart-heading"><h2>Пространство углов</h2></div>
+        <div class="plot" id="plot-orientation" role="img" aria-label="3D-кривая углов Roll, Pitch и Yaw в градусах"></div>
+        <div class="chart-footer"><div class="gradient-legend"><span class="start-label">Начало</span><i aria-hidden="true"></i><span class="end-label">Конец</span></div><span class="chart-readout" id="value-orientation">—</span></div>
+      </article>
+    </section>
+
+  </main>
+
+  <footer class="playback" aria-label="Управление временем">
+    <div class="playback-inner">
+      <strong class="playback-caption">Воспроизведение</strong>
+      <button id="play" class="play-button" aria-label="Начать воспроизведение" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" d="m9 5 11 7-11 7z"/></svg></button>
+      <div class="timeline"><div class="timeline-labels"><label for="time-slider">Время тренировки</label><output id="current-time" for="time-slider">—</output></div><input id="time-slider" type="range" min="0" max="599" value="0" step="1" disabled aria-label="Выбрать момент тренировки"></div>
+      <label class="speed-label" for="speed">Скорость<select id="speed" disabled><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+      <div class="current-values" aria-label="Текущие значения">
+        <div class="current-value coordinate-x"><span>X, м</span><strong id="current-x">—</strong></div>
+        <div class="current-value coordinate-y"><span>Y, м</span><strong id="current-y">—</strong></div>
+        <div class="current-value coordinate-z"><span>Z, м</span><strong id="current-z">—</strong></div>
+        <div class="current-value"><span>Ускорение, м/с²</span><strong id="current-acceleration">—</strong></div>
+      </div>
+    </div>
+  </footer>
+  <noscript>Для отображения графиков включите JavaScript в браузере.</noscript>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

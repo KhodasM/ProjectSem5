@@ -1,0 +1,16 @@
+{
+  "name": "testraketka",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Three.js dashboard for the table tennis sensor database",
+  "scripts": {
+    "start": "python server.py",
+    "dev": "python server.py",
+    "check": "node --check web/app.js && node --check web/plot-math.js",
+    "test": "python -m unittest discover -s tests -v && node --test tests/plot-math.test.js"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  }
+}
