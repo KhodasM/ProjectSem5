@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { axisTicks, axisCoordinate, gridSegments, niceDomain } from '../web/plot-math.js';
+import { axisTicks, axisCoordinate, gridSegments, niceDomain, sampleAtTime, curveSegments, isRecordingGap } from '../web/plot-math.js';
 
 test('time ticks have useful intervals for both the new and old recording lengths', () => {
   assert.deepEqual(axisTicks({ domain: [0, 6] }), [0, 1.5, 3, 4.5, 6]);
@@ -32,4 +32,38 @@ test('constant signals still produce a finite, nonzero plot domain', () => {
     assert.ok(domain[0] < value && domain[1] > value);
     assert.ok(Number.isFinite(axisCoordinate(value, { domain }, 5)));
   }
+});
+
+test('full MPU recording domains do not exceed the JavaScript argument limit', () => {
+  const values = Array.from({ length: 220000 }, (_, i) => i - 100000);
+  const domain = niceDomain(values);
+  assert.ok(domain[0] <= -100000 && domain[1] >= 119999);
+});
+
+test('playback follows actual microseconds across uneven intervals and gaps', () => {
+  const rows = [0, 2790, 5438, 31276047].map(time_us => ({ time_us }));
+  assert.equal(sampleAtTime(rows, 2789), 0);
+  assert.equal(sampleAtTime(rows, 2790), 1);
+  assert.equal(sampleAtTime(rows, 30000000), 2);
+  assert.equal(sampleAtTime(rows, 31276047), 3);
+  assert.equal(sampleAtTime([], 0), -1);
+});
+
+test('display geometry does not connect through a source gap after reduction', () => {
+  const points = [0, 1, 100, 101].map(x => ({ toArray: () => [x, 0, 0] }));
+  const result = curveSegments(points, [0, 0, 7, 7]);
+  assert.deepEqual(result.indices, [0, 1, 2, 3]);
+  assert.deepEqual(result.positions, [0, 0, 0, 1, 0, 0, 100, 0, 0, 101, 0, 0]);
+  assert.deepEqual(curveSegments([points[0]], [0]).positions, []);
+});
+
+test('only source gaps hide playback values, including after display reduction', () => {
+  const gaps = [{ start_us: 1000000, end_us: 2000000 }, { start_us: 3000000, end_us: 4000000 }];
+  assert.equal(isRecordingGap(gaps, 900000), false);
+  assert.equal(isRecordingGap(gaps, 1003000), false);
+  assert.equal(isRecordingGap(gaps, 1500000), true);
+  assert.equal(isRecordingGap(gaps, 2000000), false);
+  assert.equal(isRecordingGap(gaps, 2500000), false);
+  assert.equal(isRecordingGap(gaps, 3500000), true);
+  assert.equal(isRecordingGap([], 3500000), false);
 });

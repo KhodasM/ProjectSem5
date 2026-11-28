@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3f5f7">
-  <meta name="description" content="Интерактивные 3D-графики движения руки: координаты, ускорение и ориентация датчика.">
+  <meta name="description" content="Измерения MPU: ускорение и угловая скорость по трём осям.">
   <title>testRaketka</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/styles.css">
@@ -14,27 +14,42 @@
 </head>
 <body>
   <main aria-label="testRaketka">
+    <section class="data-toolbar" aria-label="Запись и временное окно">
+      <div class="data-controls">
+        <label>Окно<select id="window-length"><option value="2">2 секунды</option><option value="10" selected>10 секунд</option><option value="30">30 секунд</option><option value="60">60 секунд</option><option value="all">Вся запись</option></select></label>
+        <button id="previous-window" class="window-button" aria-label="Предыдущее окно">←</button>
+        <div class="window-control"><label for="window-start">Начало окна <output id="window-label">—</output></label><input id="window-start" type="range" min="0" max="0" value="0" step="0.01"></div>
+        <button id="next-window" class="window-button" aria-label="Следующее окно">→</button>
+      </div>
+    </section>
     <div id="status" class="status" role="status" aria-live="polite">Читаем измерения из базы…</div>
     <section class="charts" aria-label="Интерактивные графики Three.js">
-      <article class="chart-card" data-chart="trajectory">
-        <div class="chart-heading"><h2>Траектория движения</h2></div>
-        <div class="plot" id="plot-trajectory" role="img" aria-label="3D-траектория датчика по координатам X, Y и Z в метрах"></div>
-        <div class="chart-footer"><div class="gradient-legend"><span class="start-label">Начало</span><i aria-hidden="true"></i><span class="end-label">Конец</span></div><span class="chart-readout" id="value-trajectory">—</span></div>
+      <article class="chart-card" data-chart="acc-vector">
+        <div class="chart-heading"><h2>Вектор ускорения XYZ</h2></div>
+        <div class="plot" id="plot-acc-vector" role="img" aria-label="Измеренное ускорение в пространстве осей датчика XYZ"></div>
+        <div class="chart-footer"><div class="gradient-legend"><span class="start-label">Начало</span><i aria-hidden="true"></i><span class="end-label">Конец</span></div><span class="chart-readout" id="value-acc-vector">—</span></div>
       </article>
-      <article class="chart-card" data-chart="position">
-        <div class="chart-heading"><h2>Положение во времени</h2></div>
-        <div class="plot" id="plot-position" role="img" aria-label="3D-график координат от времени. Третья ось разделяет каналы X, Y и Z"></div>
-        <div class="chart-footer"><div class="legend"><span><i class="dot-x"></i>X</span><span><i class="dot-y"></i>Y</span><span><i class="dot-z"></i>Z</span></div><span class="chart-readout" id="value-position">—</span></div>
+      <article class="chart-card" data-chart="gyro-vector">
+        <div class="chart-heading"><h2>Вектор угловой скорости XYZ</h2></div>
+        <div class="plot" id="plot-gyro-vector" role="img" aria-label="Измеренная угловая скорость в пространстве осей датчика XYZ"></div>
+        <div class="chart-footer"><div class="gradient-legend"><span class="start-label">Начало</span><i aria-hidden="true"></i><span class="end-label">Конец</span></div><span class="chart-readout" id="value-gyro-vector">—</span></div>
       </article>
       <article class="chart-card" data-chart="acceleration">
         <div class="chart-heading"><h2>Ускорение во времени</h2></div>
-        <div class="plot" id="plot-acceleration" role="img" aria-label="3D-график ускорения в мировой системе координат без гравитации. Третья ось разделяет каналы X, Y и Z"></div>
+        <div class="plot" id="plot-acceleration" role="img" aria-label="Ускорение с гравитацией в осях датчика по времени"></div>
         <div class="chart-footer"><div class="legend"><span><i class="dot-x"></i>aₓ</span><span><i class="dot-y"></i>aᵧ</span><span><i class="dot-z"></i>a𝓏</span></div><span class="chart-readout" id="value-acceleration">—</span></div>
       </article>
-      <article class="chart-card" data-chart="orientation">
-        <div class="chart-heading"><h2>Пространство углов</h2></div>
-        <div class="plot" id="plot-orientation" role="img" aria-label="3D-кривая углов Roll, Pitch и Yaw в градусах"></div>
-        <div class="chart-footer"><div class="gradient-legend"><span class="start-label">Начало</span><i aria-hidden="true"></i><span class="end-label">Конец</span></div><span class="chart-readout" id="value-orientation">—</span></div>
+      <article class="chart-card" data-chart="gyro">
+        <div class="chart-heading"><h2>Угловая скорость во времени</h2></div>
+        <div class="plot" id="plot-gyro" role="img" aria-label="Угловая скорость по времени для трёх осей датчика"></div>
+        <div class="chart-footer"><div class="legend"><span><i class="dot-x"></i>ωₓ</span><span><i class="dot-y"></i>ωᵧ</span><span><i class="dot-z"></i>ω𝓏</span></div><span class="chart-readout" id="value-gyro">—</span></div>
+      </article>
+      <article class="chart-card orientation-card" data-chart="orientation">
+        <div class="chart-heading"><h2>3D-оценка ориентации</h2></div>
+        <div class="plot orientation-plot" id="plot-orientation" role="img" aria-label="3D-модель ракетки вращается внутри неподвижного координатного параллелепипеда XYZ">
+          <div id="orientation-empty" class="orientation-empty" hidden>Нет измерений для оценки ориентации</div>
+        </div>
+        <div class="chart-footer orientation-footer"><div class="legend" aria-label="Неподвижные оси координатной рамки"><span><i class="dot-x"></i>X</span><span><i class="dot-y"></i>Y</span><span><i class="dot-z"></i>Z</span></div><span class="orientation-readout" id="value-orientation">Roll — · Pitch — · Yaw —</span></div>
       </article>
     </section>
 
@@ -42,19 +57,19 @@
 
   <footer class="playback" aria-label="Управление временем">
     <div class="playback-inner">
-      <strong class="playback-caption">Воспроизведение</strong>
+      <strong class="playback-caption">Воспроизведение окна</strong>
       <button id="play" class="play-button" aria-label="Начать воспроизведение" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" d="m9 5 11 7-11 7z"/></svg></button>
-      <div class="timeline"><div class="timeline-labels"><label for="time-slider">Время тренировки</label><output id="current-time" for="time-slider">—</output></div><input id="time-slider" type="range" min="0" max="599" value="0" step="1" disabled aria-label="Выбрать момент тренировки"></div>
-      <label class="speed-label" for="speed">Скорость<select id="speed" disabled><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+      <div class="timeline"><div class="timeline-labels"><label for="time-slider">Время записи</label><output id="current-time" for="time-slider">—</output></div><input id="time-slider" type="range" min="0" max="1" value="0" step="1" disabled aria-label="Выбрать момент записи"><div id="sample-info" class="sample-info">—</div></div>
+      <label class="speed-label" for="speed">Скорость<select id="speed"><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
       <div class="current-values" aria-label="Текущие значения">
-        <div class="current-value coordinate-x"><span>X, м</span><strong id="current-x">—</strong></div>
-        <div class="current-value coordinate-y"><span>Y, м</span><strong id="current-y">—</strong></div>
-        <div class="current-value coordinate-z"><span>Z, м</span><strong id="current-z">—</strong></div>
-        <div class="current-value"><span>Ускорение, м/с²</span><strong id="current-acceleration">—</strong></div>
+        <div class="current-value coordinate-x"><span>aₓ, g</span><strong id="current-x">—</strong></div>
+        <div class="current-value coordinate-y"><span>aᵧ, g</span><strong id="current-y">—</strong></div>
+        <div class="current-value coordinate-z"><span>a𝓏, g</span><strong id="current-z">—</strong></div>
+        <div class="current-value"><span>|a|, g</span><strong id="current-acceleration">—</strong></div>
       </div>
     </div>
   </footer>
   <noscript>Для отображения графиков включите JavaScript в браузере.</noscript>
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/dashboard.js"></script>
 </body>
 </html>

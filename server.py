@@ -1,13 +1,15 @@
 import argparse
+import gzip
 import json
 import sqlite3
 from contextlib import closing
-from functools import partial
+from functools import lru_cache, partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
-from seed_data import COLUMNS, DEFAULT_DB
+from import_mpu import CHANNELS, DEFAULT_DB
+from orientation import ORIENTATION_GAP_US, estimate_orientation
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -15,27 +17,89 @@ WEB_DIR = PROJECT_DIR / "web"
 THREE_DIR = PROJECT_DIR / "node_modules" / "three"
 
 
-def read_measurements(database_path: Path) -> dict:
+def read_recordings(database_path: Path) -> list[dict]:
+    with closing(sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+        connection.row_factory = sqlite3.Row
+        return [{"id": row["id"], "source_name": row["source_name"], **json.loads(row["metadata_json"])}
+                for row in connection.execute("SELECT * FROM recordings ORDER BY id")]
+
+
+def reduce_samples(rows: list[dict], max_points: int) -> list[dict]:
+    """Keep real samples, including six-channel extrema; never average away impact peaks."""
+    if len(rows) <= max_points:
+        return rows
+    bucket_count = max(1, (max_points - 2) // 14)
+    selected = {0, len(rows) - 1}
+    for bucket in range(bucket_count):
+        start = bucket * len(rows) // bucket_count
+        end = (bucket + 1) * len(rows) // bucket_count
+        indices = range(start, end)
+        selected.update((start, end - 1))
+        for key in CHANNELS:
+            selected.add(min(indices, key=lambda i: rows[i][key]))
+            selected.add(max(indices, key=lambda i: rows[i][key]))
+    return [rows[index] for index in sorted(selected)]
+
+
+@lru_cache(maxsize=4)
+def cached_orientation(database_name: str, recording_id: str, fingerprint: tuple) -> dict:
+    # Integrate the complete original stream once, never the decimated display window.
+    database = Path(database_name)
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as connection:
+        connection.row_factory = sqlite3.Row
+        samples = connection.execute(
+            "SELECT time_us, ax, ay, az, wx, wy, wz FROM measurements "
+            "WHERE recording_id = ? ORDER BY time_us", (recording_id,),
+        )
+        return {row["time_us"]: row for row in estimate_orientation(samples)}
+
+
+def read_measurements(database_path: Path, recording_id: str | None = None, *,
+                      start_us: int = 0, end_us: int | None = None, max_points: int = 6000,
+                      include_orientation: bool = False) -> dict:
+    if start_us < 0 or (end_us is not None and end_us < start_us) or not 32 <= max_points <= 20000:
+        raise ValueError("Нужен диапазон 0 ≤ start_us ≤ end_us и max_points от 32 до 20000.")
+    recordings = read_recordings(database_path)
+    if not recordings:
+        raise ValueError("В базе нет записей MPU.")
+    if recording_id is None:
+        recording_id = max(recordings, key=lambda row: row["count"])["id"]
+    recording = next((row for row in recordings if row["id"] == recording_id), None)
+    if recording is None:
+        raise KeyError("Запись не найдена.")
+    if end_us is None:
+        end_us = min(recording["duration_us"], start_us + 10_000_000)
+        end_us = max(start_us, end_us)
     with closing(sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
         connection.row_factory = sqlite3.Row
         rows = [dict(row) for row in connection.execute(
-            f"SELECT {', '.join(COLUMNS)} FROM measurements ORDER BY time_ms"
+            "SELECT time_us, pack_num, ax, ay, az, wx, wy, wz FROM measurements "
+            "WHERE recording_id = ? AND time_us >= ? AND time_us <= ? ORDER BY time_us",
+            (recording_id, start_us, end_us),
         )]
-    intervals = {rows[i]["time_ms"] - rows[i - 1]["time_ms"] for i in range(1, len(rows))}
-    return {
-        "measurements": rows,
-        "meta": {
-            "count": len(rows),
-            "first_time_ms": rows[0]["time_ms"] if rows else None,
-            "last_time_ms": rows[-1]["time_ms"] if rows else None,
-            "sample_interval_ms": next(iter(intervals)) if len(intervals) == 1 else None,
-            "position_frame": "world_xyz_z_up",
-            "acceleration_frame": "world_xyz_z_up",
-            "acceleration_includes_gravity": False,
-            "orientation_convention": "Rz(yaw) Ry(pitch) Rx(roll)",
-            "units": {"time": "ms", "position": "m", "orientation": "deg", "acceleration": "m/s²"},
-        },
-    }
+    segment = 0
+    for i, row in enumerate(rows):
+        if i and row["time_us"] - rows[i - 1]["time_us"] > recording["gap_threshold_us"]:
+            segment += 1
+        row["segment"] = segment
+    displayed = reduce_samples(rows, max_points)
+    if include_orientation and displayed:
+        resolved = database_path.resolve()
+        stat = resolved.stat()
+        estimates = cached_orientation(str(resolved), recording_id, (stat.st_mtime_ns, stat.st_size))
+        for row in displayed:
+            row.update(estimates[row["time_us"]])
+    return {"measurements": displayed, "meta": {
+        "recording_id": recording_id, "source_count": recording["count"],
+        "window_count": len(rows), "returned_count": len(displayed),
+        "decimated": len(displayed) < len(rows), "start_us": start_us, "end_us": end_us,
+        "gap_threshold_us": recording["gap_threshold_us"],
+        "units": recording["units"], "units_confirmed": recording["units_confirmed"],
+        "acceleration_frame": "sensor_xyz", "acceleration_includes_gravity": True,
+        "orientation": {"algorithm": "quaternion_complementary_imu", "frame": "world_xyz_z_up",
+                        "gap_reset_us": ORIENTATION_GAP_US, "yaw_reference": "segment_start",
+                        "uses_full_resolution": True} if include_orientation else None,
+    }}
 
 
 class DashboardHandler(SimpleHTTPRequestHandler):
@@ -51,20 +115,43 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def send_json(self, payload: dict, status: int = 200):
-        body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        body = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        compressed = len(body) > 2048 and "gzip" in self.headers.get("Accept-Encoding", "")
+        if compressed:
+            body = gzip.compress(body, compresslevel=1)
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Vary", "Accept-Encoding")
+        if compressed:
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
-        path = unquote(urlsplit(self.path).path)
-        if path == "/api/measurements":
+        parsed = urlsplit(self.path)
+        path = unquote(parsed.path)
+        if path in ("/api/measurements", "/api/recordings"):
             try:
-                payload = read_measurements(self.database_path)
+                if path == "/api/recordings":
+                    payload = {"recordings": read_recordings(self.database_path)}
+                else:
+                    query = parse_qs(parsed.query)
+                    def value(key, default):
+                        return query.get(key, [default])[0]
+                    payload = read_measurements(
+                        self.database_path, value("recording", None),
+                        start_us=int(value("start_us", 0)),
+                        end_us=int(value("end_us", 0)) if "end_us" in query else None,
+                        max_points=int(value("max_points", 6000)),
+                        include_orientation=value("include_orientation", "0") == "1",
+                    )
                 self.send_json(payload)
-            except (sqlite3.Error, ValueError, OSError):
+            except ValueError as error:
+                self.send_json({"error": str(error)}, 400)
+            except KeyError:
+                self.send_json({"error": "Запись не найдена."}, 404)
+            except (sqlite3.Error, OSError):
                 self.send_json({"error": "Не удалось прочитать измерения из базы. Проверьте путь и схему БД."}, 503)
             return
         if path.startswith("/api/"):
@@ -98,7 +185,7 @@ def main():
     if not (THREE_DIR / "build" / "three.module.js").is_file():
         parser.exit(1, "Three.js is missing. Run: npm install\n")
     if not args.db.is_file():
-        parser.exit(1, "Database is missing. Run: python seed_data.py\n")
+        parser.exit(1, "Database is missing. Run: python import_mpu.py FILE.docx\n")
     try:
         server = create_server(args.host, args.port, args.db)
     except OSError as error:

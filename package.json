@@ -7,8 +7,8 @@
   "scripts": {
     "start": "python server.py",
     "dev": "python server.py",
-    "check": "node --check web/app.js && node --check web/plot-math.js",
-    "test": "python -m unittest discover -s tests -v && node --test tests/plot-math.test.js"
+    "check": "node --check web/app.js && node --check web/dashboard.js && node --check web/plot-math.js && node --check web/orientation-view.js && node --check web/orientation-math.js",
+    "test": "python -m unittest discover -s tests -v && node --test tests/plot-math.test.js tests/orientation.test.js"
   },
   "dependencies": {
     "three": "0.187.0"

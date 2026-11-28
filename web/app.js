@@ -1,28 +1,18 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Line2 } from 'three/addons/lines/Line2.js';
-import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import { TIME_COLORS, niceDomain, axisTicks, axisCoordinate, gridSegments } from './plot-math.js';
+import { TIME_COLORS, niceDomain, axisTicks, axisCoordinate, gridSegments, curveSegments } from './plot-math.js';
 
 const CHANNEL_COLORS = [0x16866c, 0x4b7fe0, 0xe99851];
-const POSITION_KEYS = ['position_x', 'position_y', 'position_z'];
-const ACCELERATION_KEYS = ['acceleration_x', 'acceleration_y', 'acceleration_z'];
-const ANGLE_KEYS = ['roll', 'pitch', 'yaw'];
-const REQUIRED_KEYS = ['time_ms', ...POSITION_KEYS, ...ANGLE_KEYS, ...ACCELERATION_KEYS];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const number = (value, digits = 2) => value.toLocaleString('ru-RU', {
-  minimumFractionDigits: digits, maximumFractionDigits: digits,
-});
-const accelerationMagnitude = row => Math.hypot(...ACCELERATION_KEYS.map(key => row[key]));
-const element = id => document.getElementById(id);
-
 function tickText(value) {
   if (Math.abs(value) < 1e-8) return '0';
   return value.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
 }
 
-function makeLabel(text, size = 0.38, color = '#728578') {
+export function makeLabel(text, size = 0.38, color = '#728578') {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
   context.font = '500 30px "Segoe UI", Arial, sans-serif';
@@ -64,7 +54,7 @@ function makeMarker(color) {
   return marker;
 }
 
-class Plot3D {
+export class Plot3D {
   constructor(container, axes, { equalScale = false, onSelect }) {
     this.container = container;
     this.axes = axes;
@@ -83,7 +73,7 @@ class Plot3D {
     }
     this.scene = new THREE.Scene();
     this.camera = new THREE.OrthographicCamera(-7, 7, 4, -4, 0.1, 150);
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -182,28 +172,36 @@ class Plot3D {
     });
   }
 
-  addCurve(values, { color = CHANNEL_COLORS[0], gradient = false } = {}) {
+  addCurve(values, { color = CHANNEL_COLORS[0], gradient = false, segments, fractions } = {}) {
     const points = values.map(value => this.point(value));
-    const geometry = new LineGeometry();
-    geometry.setPositions(points.flatMap(point => point.toArray()));
-    if (gradient) {
-      const colors = TIME_COLORS.map(color => new THREE.Color(color));
-      geometry.setColors(points.flatMap((_, index) => {
-        const position = index / Math.max(1, points.length - 1) * (colors.length - 1);
-        const segment = Math.min(Math.floor(position), colors.length - 2);
-        return colors[segment].clone().lerp(colors[segment + 1], position - segment).toArray();
-      }));
+    const { positions, indices } = curveSegments(points, segments);
+    if (positions.length) {
+      const geometry = new LineSegmentsGeometry();
+      geometry.setPositions(positions);
+      if (gradient) {
+        const colors = TIME_COLORS.map(color => new THREE.Color(color));
+        geometry.setColors(indices.flatMap(index => {
+          const position = fractions[index] * (colors.length - 1);
+          const segment = Math.min(Math.floor(position), colors.length - 2);
+          return colors[segment].clone().lerp(colors[segment + 1], position - segment).toArray();
+        }));
+      }
+      const material = new LineMaterial({
+        color: gradient ? 0xffffff : color,
+        linewidth: gradient ? 2.5 : 1.8,
+        vertexColors: gradient,
+        transparent: !gradient,
+        opacity: gradient ? 1 : 0.9,
+      });
+      const line = new LineSegments2(geometry, material);
+      this.scene.add(line);
+      this.lines.push(line);
     }
-    const material = new LineMaterial({
-      color: gradient ? 0xffffff : color,
-      linewidth: gradient ? 2.5 : 1.8,
-      vertexColors: gradient,
-      transparent: !gradient,
-      opacity: gradient ? 1 : 0.9,
-    });
-    const line = new Line2(geometry, material);
-    this.scene.add(line);
-    this.lines.push(line);
+    // Individual samples remain visible even when separated by a gap.
+    this.scene.add(new THREE.Points(
+      new THREE.BufferGeometry().setFromPoints(points),
+      new THREE.PointsMaterial({ color: gradient ? 0x78908b : color, size: 0.035, transparent: true, opacity: 0.5 }),
+    ));
     const marker = makeMarker(gradient ? 0x273342 : color);
     this.scene.add(marker);
     this.markers.push({ marker, points });
@@ -230,7 +228,10 @@ class Plot3D {
   }
 
   setIndex(index) {
-    this.markers.forEach(({ marker, points }) => marker.position.copy(points[index]));
+    this.markers.forEach(({ marker, points }) => {
+      marker.visible = index >= 0;
+      if (index >= 0) marker.position.copy(points[index]);
+    });
     this.dirty = true;
   }
 
@@ -289,152 +290,7 @@ class Plot3D {
       materials.forEach(material => { material.map?.dispose(); material.dispose(); });
     });
     this.renderer.dispose();
+    this.renderer.domElement.remove();
   }
 }
 
-async function main() {
-  const response = await fetch('/api/measurements', { cache: 'no-store' });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || 'Сервер не вернул измерения.');
-  const rows = payload.measurements;
-  if (!Array.isArray(rows) || !rows.length) throw new Error('В базе нет измерений. Заполните её и обновите страницу.');
-  if (rows.some((row, index) => REQUIRED_KEYS.some(key => !Number.isFinite(row[key])) || (
-    index > 0 && row.time_ms <= rows[index - 1].time_ms
-  ))) throw new Error('Проверьте данные: нужны числовые измерения и строго возрастающее время.');
-
-  const firstTime = rows[0].time_ms;
-  const lastTime = rows.at(-1).time_ms;
-  const duration = (lastTime - firstTime) / 1000;
-  const timeDigits = (payload.meta.sample_interval_ms ?? 100) < 100 ? 2 : 1;
-
-  const plots = [];
-  let playing = false;
-  let selectedIndex = -1;
-  let playhead = firstTime;
-  const slider = element('time-slider');
-  const playButton = element('play');
-  const speedSelect = element('speed');
-  slider.max = rows.length - 1;
-
-  function setPlaying(value) {
-    playing = value;
-    playButton.setAttribute('aria-label', value ? 'Приостановить воспроизведение' : 'Начать воспроизведение');
-    element('play-icon').setAttribute('d', value ? 'M7 5h4v14H7zm7 0h4v14h-4z' : 'm9 5 11 7-11 7z');
-  }
-
-  function setIndex(index) {
-    if (index === selectedIndex) return;
-    selectedIndex = index;
-    const row = rows[index];
-    plots.forEach(plot => plot.setIndex(index));
-    slider.value = index;
-    slider.style.setProperty('--progress', `${rows.length > 1 ? index / (rows.length - 1) * 100 : 0}%`);
-    element('current-time').textContent = `${number((row.time_ms - firstTime) / 1000, timeDigits)} / ${number(duration, timeDigits)} с`;
-    element('current-x').textContent = number(row.position_x, 2);
-    element('current-y').textContent = number(row.position_y, 2);
-    element('current-z').textContent = number(row.position_z, 2);
-    element('current-acceleration').textContent = number(accelerationMagnitude(row), 2);
-    const values = keys => keys.map(key => number(row[key], 2)).join(' / ');
-    element('value-trajectory').textContent = `${values(POSITION_KEYS)} м`;
-    element('value-position').textContent = `X / Y / Z: ${values(POSITION_KEYS)} м`;
-    element('value-acceleration').textContent = `X / Y / Z: ${values(ACCELERATION_KEYS)} м/с²`;
-    element('value-orientation').textContent = `${values(ANGLE_KEYS)} °`;
-  }
-
-  function seek(index) {
-    setPlaying(false);
-    playhead = rows[index].time_ms;
-    setIndex(index);
-  }
-
-  function makePlot(id, axes, options = {}) {
-    const plot = new Plot3D(element(`plot-${id}`), axes, { ...options, onSelect: seek });
-    plots.push(plot);
-    return plot;
-  }
-  const domain = keys => niceDomain(rows.flatMap(row => keys.map(key => row[key])));
-  const trajectory = makePlot('trajectory', [
-    { label: 'X, м', domain: domain(['position_x']) },
-    { label: 'Z, м', domain: domain(['position_z']) },
-    { label: 'Y, м', domain: domain(['position_y']), reverse: true },
-  ], { equalScale: true });
-  trajectory.addCurve(rows.map(row => [row.position_x, row.position_z, row.position_y]), { gradient: true });
-
-  const timeDomain = [firstTime / 1000, Math.max(firstTime / 1000 + 0.1, Math.ceil(lastTime / 1000))];
-  const channelAxis = { label: 'Канал', domain: [0, 2], categories: ['X', 'Y', 'Z'] };
-  const position = makePlot('position', [
-    { label: 'Время, с', domain: timeDomain },
-    { label: 'Координата, м', domain: domain(POSITION_KEYS) },
-    channelAxis,
-  ]);
-  POSITION_KEYS.forEach((key, channel) => position.addCurve(
-    rows.map(row => [row.time_ms / 1000, row[key], channel]), { color: CHANNEL_COLORS[channel] },
-  ));
-  const acceleration = makePlot('acceleration', [
-    { label: 'Время, с', domain: timeDomain },
-    { label: 'a (без g), м/с²', domain: niceDomain(rows.flatMap(row => ACCELERATION_KEYS.map(key => row[key])), true) },
-    channelAxis,
-  ]);
-  ACCELERATION_KEYS.forEach((key, channel) => acceleration.addCurve(
-    rows.map(row => [row.time_ms / 1000, row[key], channel]), { color: CHANNEL_COLORS[channel] },
-  ));
-  const orientation = makePlot('orientation', [
-    { label: 'Roll, °', domain: domain(['roll']) },
-    { label: 'Pitch, °', domain: domain(['pitch']) },
-    { label: 'Yaw, °', domain: domain(['yaw']) },
-  ], { equalScale: true });
-  orientation.addCurve(rows.map(row => [row.roll, row.pitch, row.yaw]), { gradient: true });
-
-  const visibilityObserver = new IntersectionObserver(entries => {
-    entries.forEach(entry => {
-      const plot = plots.find(item => item.container === entry.target);
-      plot.inView = entry.isIntersecting;
-      plot.dirty = true;
-    });
-  });
-  plots.forEach(plot => visibilityObserver.observe(plot.container));
-  seek(0);
-  for (const id of ['play', 'time-slider', 'speed']) element(id).disabled = false;
-  element('status').hidden = true;
-
-  slider.addEventListener('input', () => seek(Number(slider.value)));
-  playButton.addEventListener('click', () => {
-    if (!playing && selectedIndex === rows.length - 1) seek(0);
-    setPlaying(!playing);
-  });
-
-  let previous = performance.now();
-  let animationFrame;
-  function animate(now) {
-    const delta = Math.min((now - previous) / 1000, 0.1);
-    previous = now;
-    if (playing) {
-      playhead = Math.min(lastTime, playhead + delta * 1000 * Number(speedSelect.value));
-      let low = 0;
-      let high = rows.length - 1;
-      while (low < high) {
-        const middle = Math.ceil((low + high) / 2);
-        if (rows[middle].time_ms <= playhead) low = middle;
-        else high = middle - 1;
-      }
-      setIndex(low);
-      if (playhead >= lastTime) setPlaying(false);
-    }
-    plots.forEach(plot => plot.render());
-    animationFrame = requestAnimationFrame(animate);
-  }
-  animationFrame = requestAnimationFrame(animate);
-  addEventListener('pagehide', () => {
-    cancelAnimationFrame(animationFrame);
-    visibilityObserver.disconnect();
-    plots.forEach(plot => plot.dispose());
-  }, { once: true });
-}
-
-main().catch(error => {
-  console.error(error);
-  const status = element('status');
-  status.hidden = false;
-  status.classList.add('error');
-  status.textContent = `Не удалось построить графики. ${error.message} Если браузер сообщает об ошибке WebGL, включите аппаратное ускорение и обновите страницу.`;
-});

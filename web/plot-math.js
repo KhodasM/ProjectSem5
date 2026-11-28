@@ -1,8 +1,13 @@
 export const TIME_COLORS = [0xea580c, 0xc026d3, 0x2563eb, 0x123aa0];
 
 export function niceDomain(values, includeZero = false) {
-  let min = Math.min(...values);
-  let max = Math.max(...values);
+  let min = Infinity;
+  let max = -Infinity;
+  for (const value of values) {
+    min = Math.min(min, value);
+    max = Math.max(max, value);
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return [-1, 1];
   if (includeZero) { min = Math.min(0, min); max = Math.max(0, max); }
   const span = max - min || Math.max(Math.abs(max) * 0.2, 0.1);
   min -= span * 0.09;
@@ -11,6 +16,41 @@ export function niceDomain(values, includeZero = false) {
   const power = 10 ** Math.floor(Math.log10(rawStep));
   const step = [1, 2, 2.5, 5, 10].find(value => value >= rawStep / power) * power;
   return [Math.floor(min / step) * step, Math.ceil(max / step) * step];
+}
+
+export function sampleAtTime(rows, timeUs) {
+  if (!rows.length) return -1;
+  let low = 0;
+  let high = rows.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (rows[middle].time_us <= timeUs) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
+
+export function isRecordingGap(gaps, timeUs, holdUs = 5000) {
+  let low = 0;
+  let high = gaps.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (gaps[middle].start_us < timeUs) low = middle + 1;
+    else high = middle;
+  }
+  const gap = gaps[low - 1];
+  return Boolean(gap && timeUs > gap.start_us + holdUs && timeUs < gap.end_us);
+}
+
+export function curveSegments(points, segments) {
+  const positions = [];
+  const indices = [];
+  for (let i = 1; i < points.length; i++) {
+    if (segments[i] !== segments[i - 1]) continue;
+    positions.push(...points[i - 1].toArray(), ...points[i].toArray());
+    indices.push(i - 1, i);
+  }
+  return { positions, indices };
 }
 
 export function axisTicks(axis, endpointsOnly = false) {

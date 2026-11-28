@@ -18,6 +18,15 @@ button { cursor: pointer; }
 button:disabled, input:disabled, select:disabled { cursor: wait; opacity: .5; }
 button:focus-visible, select:focus-visible { outline: 3px solid #9bbf61; outline-offset: 4px; }
 main { max-width: 1504px; padding: 24px 28px 140px; margin: auto; }
+.data-toolbar { margin-bottom: 20px; }
+.data-controls { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.data-controls > label { display: grid; gap: 6px; color: #66786c; font-size: 11px; }
+.data-controls select { padding: 8px 10px; border: 1px solid #d7e0db; background: white; color: #22332e; min-height: 35px; }
+.window-control { flex: 1; min-width: 150px; }
+.window-control label { display: flex; justify-content: space-between; gap: 15px; color: #66786c; font-size: 11px; }
+.window-control input { width: 100%; accent-color: #16866c; margin: 10px 0 5px; }
+.window-button { height: 35px; width: 35px; background: white; border: 1px solid #d7e0db; color: #16866c; }
+.sample-info { font-size: 9px; color: #718176; margin-top: 5px; font-variant-numeric: tabular-nums; }
 
 .status { padding: 13px 16px; background: #e8eee4; color: #516447; font-size: 12px; border: 1px solid #d7e3cf; margin-bottom: 18px; line-height: 1.6; }
 .status[hidden] { display: none; }
@@ -37,6 +46,11 @@ h2 { font-size: 16px; font-weight: 600; letter-spacing: -.4px; margin: 0; }
 .dot-y { background: var(--blue); }
 .dot-z { background: var(--orange); }
 .chart-readout { font-size: 10px; color: #77857b; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.orientation-card { grid-column: 1 / -1; }
+.orientation-plot { height: 540px; background: radial-gradient(ellipse at 50% 40%, #ffffff, #eef4f0); }
+.orientation-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #657c6b; font-size: 14px; pointer-events: none; }
+.orientation-empty[hidden] { display: none; }
+.orientation-readout { color: #486250; font-size: 14px; font-variant-numeric: tabular-nums; }
 .gradient-legend { display: flex; align-items: center; gap: 7px; font-size: 10px; }
 .gradient-legend .start-label { color: var(--time-start); font-weight: 600; }
 .gradient-legend .end-label { color: var(--time-end); font-weight: 600; }
@@ -69,6 +83,7 @@ noscript { position: fixed; z-index: 20; top: 0; left: 0; right: 0; padding: 15p
 
 @media (min-width: 1500px) {
   .plot { height: 365px; }
+  .orientation-plot { height: 580px; }
 }
 @media (max-width: 1050px) {
   main { padding-bottom: 180px; }
@@ -84,6 +99,8 @@ noscript { position: fixed; z-index: 20; top: 0; left: 0; right: 0; padding: 15p
   .chart-heading { height: 54px; }
   h2 { font-size: 15px; }
   .plot { height: 310px; }
+  .orientation-plot { height: 400px; }
+  .orientation-readout { font-size: 12px; }
   .gradient-legend i { width: 35px; }
   .playback-inner { grid-template-columns: 38px minmax(100px, 1fr) 57px; gap: 10px 13px; padding: 12px 16px 15px; }
   .playback-caption { grid-column: 1 / -1; font-size: 11px; }
