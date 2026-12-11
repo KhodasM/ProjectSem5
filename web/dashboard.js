@@ -186,13 +186,15 @@ async function main() {
     animationFrame = requestAnimationFrame(animate);
   }
   animationFrame = requestAnimationFrame(animate);
-  addEventListener('pagehide', () => {
+  addEventListener('pagehide', event => {
+    setPlaying(false);
+    if (event.persisted) return;
     controller?.abort();
     cancelAnimationFrame(animationFrame);
     visibilityObserver.disconnect();
     plots.forEach(plot => plot.dispose());
     orientation.dispose();
-  }, { once: true });
+  });
 }
 
 main().catch(error => {

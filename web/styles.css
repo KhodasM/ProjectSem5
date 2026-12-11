@@ -18,6 +18,15 @@ button { cursor: pointer; }
 button:disabled, input:disabled, select:disabled { cursor: wait; opacity: .5; }
 button:focus-visible, select:focus-visible { outline: 3px solid #9bbf61; outline-offset: 4px; }
 main { max-width: 1504px; padding: 24px 28px 140px; margin: auto; }
+.page-nav { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 28px; }
+.page-nav a { text-decoration: none; }
+.project-name { font-size: 17px; font-weight: 650; color: #22332e; letter-spacing: -.5px; }
+.page-tabs { display: flex; gap: 5px; }
+.page-tabs > a { display: flex; align-items: center; gap: 8px; padding: 10px 13px; font-size: 12px; color: #66786c; border-radius: 6px; }
+.page-tabs > a:hover { background: #e8eee9; color: #16866c; }
+.page-tabs > a[aria-current="page"] { background: #e2eee7; color: #116d57; }
+.nav-badge { font-size: 9px; color: #8d6a35; background: #f5e8ce; padding: 2px 5px; border-radius: 3px; }
+a:focus-visible, input:focus-visible { outline: 3px solid #9bbf61; outline-offset: 4px; }
 .data-toolbar { margin-bottom: 20px; }
 .data-controls { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
 .data-controls > label { display: grid; gap: 6px; color: #66786c; font-size: 11px; }
@@ -81,6 +90,14 @@ h2 { font-size: 16px; font-weight: 600; letter-spacing: -.4px; margin: 0; }
 .coordinate-z > span { color: #bc743b; }
 noscript { position: fixed; z-index: 20; top: 0; left: 0; right: 0; padding: 15px; background: #ffe7dc; text-align: center; }
 
+.trajectory-page main { padding: 20px 24px 110px; }
+.trajectory-page .data-toolbar { margin-bottom: 16px; }
+.trajectory-card .chart-heading { justify-content: space-between; gap: 10px; height: 48px; }
+.view-caption { font-size: 11px; color: #819087; }
+.trajectory-page .trajectory-plot { height: clamp(360px, calc(100dvh - 230px), 800px); cursor: default; touch-action: auto; background: radial-gradient(ellipse at 50% 40%, #f7faf8, #e6eeea); }
+.trajectory-plot:active { cursor: default; }
+.trajectory-page .playback-inner { grid-template-columns: 42px minmax(0, 1fr) 64px; min-height: 82px; padding: 14px 24px; }
+
 @media (min-width: 1500px) {
   .plot { height: 365px; }
   .orientation-plot { height: 580px; }
@@ -94,6 +111,18 @@ noscript { position: fixed; z-index: 20; top: 0; left: 0; right: 0; padding: 15p
   .current-values { grid-column: 1 / -1; padding-left: 0; border-left: 0; border-top: 1px solid #e8ece6; padding-top: 12px; }
 }
 @media (max-width: 740px) {
+  .page-nav { align-items: flex-start; flex-direction: column; gap: 12px; margin-bottom: 22px; }
+  .page-tabs { width: 100%; }
+  .page-tabs > a { justify-content: center; flex: 1; padding: 10px 8px; }
+  .trajectory-page main { padding: 16px 14px 100px; }
+  .trajectory-page .data-controls { display: grid; grid-template-columns: minmax(0, 1fr) 35px 35px; }
+  .trajectory-page .data-controls > label { grid-column: 1; grid-row: 1; }
+  .trajectory-page .data-controls > .window-button { grid-row: 1; }
+  .trajectory-page .window-control { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+  .trajectory-page .trajectory-plot { height: clamp(360px, calc(100dvh - 280px), 680px); }
+  .trajectory-page .playback-inner { grid-template-columns: 38px minmax(0, 1fr) 57px; gap: 12px; min-height: 78px; padding: 12px 14px; }
+  .trajectory-card .chart-heading h2 { font-size: 14px; }
+  .view-caption { font-size: 9px; }
   main { padding: 16px 14px 190px; }
   .charts { grid-template-columns: 1fr; gap: 16px; }
   .chart-heading { height: 54px; }

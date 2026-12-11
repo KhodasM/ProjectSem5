@@ -128,6 +128,8 @@ class DashboardTests(unittest.TestCase):
 
     def test_serves_local_modules_and_protects_project_files(self):
         for path in ('/', '/app.js', '/dashboard.js', '/plot-math.js', '/styles.css', '/orientation-view.js', '/orientation-math.js',
+                     '/racket-model.js', '/trajectory.html', '/trajectory.js', '/trajectory-view.js', '/trajectory-math.js',
+                     '/racket-motion.js', '/table-model.js',
                      '/vendor/three/build/three.module.js',
                      '/vendor/three/examples/jsm/lines/LineSegments2.js'):
             with self.subTest(path=path), urlopen(self.url + path, timeout=5) as response:

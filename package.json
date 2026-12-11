@@ -7,8 +7,8 @@
   "scripts": {
     "start": "python server.py",
     "dev": "python server.py",
-    "check": "node --check web/app.js && node --check web/dashboard.js && node --check web/plot-math.js && node --check web/orientation-view.js && node --check web/orientation-math.js",
-    "test": "python -m unittest discover -s tests -v && node --test tests/plot-math.test.js tests/orientation.test.js"
+    "check": "node --check web/app.js && node --check web/dashboard.js && node --check web/plot-math.js && node --check web/orientation-view.js && node --check web/orientation-math.js && node --check web/racket-model.js && node --check web/racket-motion.js && node --check web/table-model.js && node --check web/trajectory.js && node --check web/trajectory-view.js && node --check web/trajectory-math.js",
+    "test": "python -m unittest discover -s tests -v && node --test tests/plot-math.test.js tests/orientation.test.js tests/trajectory.test.js"
   },
   "dependencies": {
     "three": "0.187.0"
