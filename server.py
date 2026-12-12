@@ -1,8 +1,10 @@
 import argparse
 import gzip
 import json
+import logging
 import sqlite3
-from contextlib import closing
+import threading
+from contextlib import ExitStack, closing
 from functools import lru_cache, partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -10,6 +12,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from import_mpu import CHANNELS, DEFAULT_DB
 from orientation import ORIENTATION_GAP_US, estimate_orientation
+from udp_server import DEFAULT_STROKES_DB, StrokeUDPServer, port_number
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -177,27 +180,44 @@ def create_server(host: str, port: int, database_path: Path = DEFAULT_DB) -> Thr
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Локальный сервер графиков Three.js и API чтения SQLite.")
+    parser = argparse.ArgumentParser(description="Графики Three.js, API SQLite и UDP-приёмник ударов.")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--port", type=port_number, default=8000)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
+    parser.add_argument("--udp-host", default="0.0.0.0")
+    parser.add_argument("--udp-port", type=port_number, default=9999)
+    parser.add_argument("--strokes-db", type=Path, default=DEFAULT_STROKES_DB)
+    parser.add_argument("--no-udp", action="store_true", help="Запустить только веб-сервер.")
     args = parser.parse_args()
     if not (THREE_DIR / "build" / "three.module.js").is_file():
         parser.exit(1, "Three.js is missing. Run: npm install\n")
     if not args.db.is_file():
         parser.exit(1, "Database is missing. Run: python import_mpu.py FILE.docx\n")
-    try:
-        server = create_server(args.host, args.port, args.db)
-    except OSError as error:
-        parser.exit(1, f"Could not start server: {error}\nTry another port: python server.py --port 8001\n")
-    print(f"testRaketka: http://{args.host}:{server.server_port}", flush=True)
-    print(f"SQLite: {args.db.resolve()}", flush=True)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    with ExitStack() as stack:
+        try:
+            server = stack.enter_context(create_server(args.host, args.port, args.db))
+            udp = None if args.no_udp else stack.enter_context(
+                StrokeUDPServer((args.udp_host, args.udp_port), args.strokes_db))
+        except (OSError, sqlite3.Error) as error:
+            parser.exit(1, f"Could not start server: {error}\n"
+                        "Check --port / --udp-port and database paths.\n")
+        print(f"testRaketka: http://{args.host}:{server.server_port}", flush=True)
+        print(f"SQLite (MPU): {args.db.resolve()}", flush=True)
+        if udp is not None:
+            thread = threading.Thread(target=udp.serve_forever, kwargs={"poll_interval": 0.1},
+                                      name="stroke-udp", daemon=True)
+            thread.start()
+            print(f"UDP: {args.udp_host}:{udp.server_address[1]}", flush=True)
+            print(f"SQLite (strokes): {udp.store.database_path}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            if udp is not None:
+                udp.shutdown()
+                thread.join()
 
 
 if __name__ == "__main__":
