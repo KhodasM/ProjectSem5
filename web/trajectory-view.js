@@ -1,16 +1,12 @@
 import * as THREE from 'three';
 import { MovingRacket } from './racket-motion.js';
 import { makeTable } from './table-model.js';
-import { demoPositionAt, trajectoryPoints, DEMO_PERIOD_US } from './trajectory-math.js';
+import { createDemoTrajectory, trajectoryPoints } from './trajectory-math.js';
 
 export class TrajectoryView {
-  constructor(container) {
+  constructor(container, trajectory = createDemoTrajectory()) {
     this.container = container;
-    const route = trajectoryPoints(demoPositionAt, 0, DEMO_PERIOD_US, 361);
-    const routeGeometry = new THREE.BufferGeometry().setFromPoints(route.map(p => new THREE.Vector3(p.x, p.y, -1.6)));
-    const routeLine = new THREE.Line(routeGeometry, new THREE.LineDashedMaterial({ color: 0x7daca2, transparent: true, opacity: 0.6, dashSize: 0.1, gapSize: 0.08 }));
-    routeLine.computeLineDistances();
-    this.scene.add(routeLine);
+    this.trajectory = trajectory;
     this.scene = new THREE.Scene();
     this.camera = new THREE.OrthographicCamera(-6, 6, 4, -4, 0.1, 60);
     this.camera.up.set(0, 1, 0);
@@ -43,9 +39,9 @@ export class TrajectoryView {
   }
 
   setTime(timeUs, windowStart, row, next, available) {
-    const position = demoPositionAt(timeUs);
+    const position = this.trajectory.positionAt(timeUs);
     this.anchor.position.set(position.x, position.y, -1.4);
-    const trail = trajectoryPoints(demoPositionAt, Math.max(windowStart, timeUs - 3_000_000), timeUs);
+    const trail = trajectoryPoints(this.trajectory.positionAt, Math.max(windowStart, timeUs - 1_100_000), timeUs);
     const attribute = this.trailGeometry.getAttribute('position');
     trail.forEach((point, i) => attribute.setXYZ(i, point.x, point.y, -1.5));
     attribute.needsUpdate = true;

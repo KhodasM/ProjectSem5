@@ -1,5 +1,6 @@
 import { TrajectoryView } from './trajectory-view.js';
 import { sampleAtTime, isRecordingGap } from './plot-math.js';
+import { createDemoTrajectory, prepareDemoClip, DEMO_DURATION_US, DEMO_SOURCE_START_US } from './trajectory-math.js';
 
 const element = id => document.getElementById(id);
 const formats = new Map();
@@ -10,8 +11,8 @@ function number(value, digits = 2) {
   return formats.get(digits).format(Math.abs(value) < 0.5 * 10 ** -digits ? 0 : value);
 }
 
-async function getJSON(url, signal) {
-  const response = await fetch(url, { cache: 'no-store', signal });
+async function getJSON(url) {
+  const response = await fetch(url, { cache: 'no-store' });
   const payload = await response.json();
   if (!response.ok) throw new Error(payload.error || 'Не удалось прочитать данные MPU.');
   return payload;
@@ -22,14 +23,25 @@ async function main() {
   const recording = recordings.find(item => item.id === 'data_extended')
     || recordings.reduce((longest, item) => !longest || item.count > longest.count ? item : longest, null);
   if (!recording) throw new Error('В базе нет записи MPU для поворота ракетки.');
-  const view = new TrajectoryView(element('plot-trajectory'));
+  const durationUs = Math.min(DEMO_DURATION_US, recording.duration_us);
+  const requestedStartUs = Math.min(DEMO_SOURCE_START_US, Math.max(0, recording.duration_us - durationUs));
+  const query = new URLSearchParams({ recording: recording.id, start_us: requestedStartUs,
+    end_us: Math.min(recording.duration_us, requestedStartUs + durationUs + 50_000), max_points: 20000, include_orientation: 1 });
+  const payload = await getJSON(`/api/measurements?${query}`);
+  if (!Array.isArray(payload.measurements) || payload.measurements.some((row, i) => !Number.isFinite(row.time_us)
+    || (i > 0 && row.time_us <= payload.measurements[i - 1].time_us))) throw new Error('Неверный формат измерений MPU.');
+  if (!payload.measurements.length) throw new Error('В выбранном фрагменте нет измерений MPU.');
+  // Start on a real packet; the small tail also provides interpolation at the clip end.
+  const sourceStartUs = payload.measurements[0].time_us;
+  const clip = prepareDemoClip(recording, payload.measurements, sourceStartUs, durationUs);
+  const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+  const trajectory = createDemoTrajectory({ seed, durationUs, samples: clip.measurements });
+  const view = new TrajectoryView(element('plot-trajectory'), trajectory);
   const slider = element('time-slider');
   const windowSlider = element('window-start');
   const lengthSelect = element('window-length');
   const status = element('status');
-  let rows = [];
-  let requestVersion = 0;
-  let controller;
+  const rows = clip.measurements;
   let playing = false;
   let playhead = 0;
   let windowStart = 0;
@@ -47,52 +59,34 @@ async function main() {
     const index = sampleAtTime(rows, playhead);
     const row = rows[index];
     const available = Boolean(row && row.time_us <= playhead && playhead <= rows.at(-1).time_us
-      && !isRecordingGap(recording.gaps, playhead) && row.orientation_valid);
+      && !isRecordingGap(clip.gaps, playhead) && row.orientation_valid);
     view.setTime(playhead, windowStart, row, rows[index + 1], available);
     slider.value = playhead;
     slider.style.setProperty('--progress', `${(playhead - windowStart) / Math.max(1, windowEnd - windowStart) * 100}%`);
-    element('current-time').textContent = `${number(playhead / 1e6, 3)} / ${number(recording.duration_us / 1e6, 3)} с`;
+    element('current-time').textContent = `${number(playhead / 1e6, 3)} / ${number(durationUs / 1e6, 3)} с`;
   }
 
-  async function loadWindow() {
-    const version = ++requestVersion;
-    controller?.abort();
-    controller = new AbortController();
+  function loadWindow() {
     setPlaying(false);
     ready = false;
-    const length = lengthSelect.value === 'all' ? recording.duration_us : Number(lengthSelect.value) * 1e6;
-    const maxStart = Math.max(0, recording.duration_us - length);
+    const length = lengthSelect.value === 'all' ? durationUs : Number(lengthSelect.value) * 1e6;
+    const maxStart = Math.max(0, durationUs - length);
     windowStart = Math.round(Math.min(Number(windowSlider.value) * 1e6, maxStart));
-    windowEnd = Math.min(recording.duration_us, windowStart + length);
+    windowEnd = Math.min(durationUs, windowStart + length);
     windowSlider.max = maxStart / 1e6;
     windowSlider.value = windowStart / 1e6;
     windowSlider.disabled = maxStart === 0;
     element('previous-window').disabled = windowStart === 0;
-    element('next-window').disabled = windowEnd >= recording.duration_us;
+    element('next-window').disabled = windowEnd >= durationUs;
     element('window-label').textContent = `${number(windowStart / 1e6)} – ${number(windowEnd / 1e6)} с`;
     status.hidden = true;
     status.classList.remove('error');
     status.textContent = '';
-    element('play').disabled = slider.disabled = true;
-    try {
-      const query = new URLSearchParams({ recording: recording.id, start_us: windowStart, end_us: windowEnd, max_points: 6000, include_orientation: 1 });
-      const payload = await getJSON(`/api/measurements?${query}`, controller.signal);
-      if (version !== requestVersion) return;
-      rows = payload.measurements;
-      if (!Array.isArray(rows) || rows.some((row, i) => !Number.isFinite(row.time_us)
-        || (i > 0 && row.time_us <= rows[i - 1].time_us))) throw new Error('Неверный формат измерений MPU.');
-      slider.min = windowStart;
-      slider.max = windowEnd;
-      setTime(windowStart);
-      ready = true;
-      element('play').disabled = slider.disabled = windowEnd <= windowStart;
-    } catch (error) {
-      if (error.name === 'AbortError' || version !== requestVersion) return;
-      status.hidden = false;
-      status.classList.add('error');
-      status.textContent = `Не удалось загрузить окно. ${error.message}`;
-    }
-    controller?.abort();
+    slider.min = windowStart;
+    slider.max = windowEnd;
+    setTime(windowStart);
+    ready = true;
+    element('play').disabled = slider.disabled = windowEnd <= windowStart;
   }
 
   lengthSelect.addEventListener('change', loadWindow);
@@ -130,7 +124,7 @@ async function main() {
     cancelAnimationFrame(animationFrame);
     view.dispose();
   });
-  await loadWindow();
+  loadWindow();
 }
 
 main().catch(error => {
